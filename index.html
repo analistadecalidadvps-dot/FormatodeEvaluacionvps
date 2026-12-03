@@ -4660,22 +4660,29 @@ window.addEventListener('load',()=>{
         }
 
         async function saveShortReport(reportId, payload) {
-            const apiUrl = getReportApiUrl();
-            if (!apiUrl) throw new Error("BACKEND_NOT_CONFIGURED");
-
-            // Comprobar que el servicio responde; guardar con la sesión de Google.
-            await verifyBackendHealth();
-
+            // El POST conserva la autorización de escritura del backend.
             await postToAppsScriptViaForm({ action: "saveReport", reportId, payload });
 
-            // No confiamos en el POST opaco: verificamos que el ID exista de verdad en Sheets.
+            // Confirmar que el mismo lector que abrirá la liga ya ve el resumen correcto.
+            const { publicAccessToken, ...expected } = payload;
+            const expectedKeys = Object.keys(expected);
+            let lastError;
             for (let attempt = 0; attempt < 3; attempt++) {
-                const verify = await jsonpRequest('getReport', { id: reportId });
-                if (!verify?.ok) throw new Error(verify?.error || "REPORT_NOT_SAVED");
-                if (verify.payload && JSON.stringify(verify.payload) === JSON.stringify(payload)) return verify;
-                if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
+                if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000));
+                try {
+                    const report = await jsonpRequest(
+                        'getReport', { token: publicAccessToken }, 8000, VENTO_PUBLIC_SUMMARY_API_URL
+                    );
+                    if (report?.ok && report.id === reportId && report.payload &&
+                        expectedKeys.every(key => JSON.stringify(report.payload[key]) === JSON.stringify(expected[key]))) {
+                        return report;
+                    }
+                } catch (error) {
+                    lastError = error;
+                }
             }
-            throw new Error("La nube no confirmó el contenido del resumen.");
+            throw new Error("El enlace aún no permite consultar el resumen guardado." +
+                (lastError ? " " + lastError.message : ""));
         }
 
         async function generateAgencyShareableLink(event) {
