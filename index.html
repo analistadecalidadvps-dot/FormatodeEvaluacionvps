@@ -30,7 +30,9 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
     <script>
-const QA_PORTAL_TEST_MODE=new URLSearchParams(location.search).get('login')==='google';
+const qaEntryParams = new URLSearchParams(location.search);
+const QA_USE_GOOGLE_PORTAL = !['s', 'id', 'r'].some(key => qaEntryParams.has(key))
+    && qaEntryParams.get('login') !== 'legacy';
 const QA_PORTAL_GATEWAY_URL='https://script.google.com/macros/s/AKfycbynsNSnCK-TYBUrgTaZcpfo3gk01G4JB93ylgzSUC8xllO3VFOpyA6DabHa5IRmaUmb/exec';
 let qaPortalToken=sessionStorage.getItem('ventoGoogleSession')||'';
 async function qaPortalTransport(data){
@@ -74,8 +76,17 @@ async function qaStartGoogleLogin(){
  async function access(){
   msg('Comprobando tu acceso…');const result=await qaPortalRpc('getAccess');if(!result.ok)throw Error(result.error||'Cuenta no autorizada.');
   const directory=await qaPortalRpc('getAgencyDirectory');if(!directory.ok||!directory.agencies?.length)throw Error(directory.error||'No se pudo cargar el directorio.');
-  AGENCIA_CATALOG=directory.agencies;const agency=document.getElementById('meta-agencia');if(agency.value&&!qaDirectoryHistoricalLoaded&&!activeEvaluationSaved)autoFillAgencyData();
+  AGENCIA_CATALOG=directory.agencies;
+  const agency=el('meta-agencia');
+  const linkedAgency=qaEntryParams.get('qaAgencia');
+  if (!agency.value && linkedAgency && AGENCIA_CATALOG.some(item => item.id === linkedAgency)) {
+   selectAgencyFromSearch(linkedAgency);
+  } else if (agency.value && !qaDirectoryHistoricalLoaded && !activeEvaluationSaved) {
+   autoFillAgencyData();
+  }
   const qa=document.getElementById('meta-qa');(result.evaluatorNames||[]).forEach(n=>{if(!Array.from(qa.options).some(o=>o.value===n))qa.add(new Option(n,n));});
+  const linkedEvaluator=qaEntryParams.get('qaEvaluador');
+  if(!qa.value&&linkedEvaluator&&Array.from(qa.options).some(option=>option.value===linkedEvaluator))qa.value=linkedEvaluator;
   el('qa-login').hidden=true;el('qa-account-bar').hidden=false;document.body.prepend(el('qa-account-bar'));el('qa-account-text').textContent=result.email+' · '+({ADMIN:'Administrador',EVALUADOR:'Evaluador',CONSULTA:'Consulta'}[result.role]||'');
   el('qa-open-users').hidden=result.role!=='ADMIN';
   el('qa-open-users').onclick=()=>qaOpenGoogleTeam();
@@ -3873,7 +3884,7 @@ const QA_GOOGLE_TEAM_HTML="<!doctype html><html lang=\"es\"><meta charset=\"utf-
         }
 
         function jsonpRequest(action, params = {}, timeoutMs = 15000, apiOverride = '') {
-            if(QA_PORTAL_TEST_MODE&&!apiOverride)return qaPortalRpc(action,params);
+            if(QA_USE_GOOGLE_PORTAL&&!apiOverride)return qaPortalRpc(action,params);
             const apiUrl = apiOverride || getReportApiUrl();
             return new Promise((resolve, reject) => {
                 if (!apiUrl) return reject(new Error("BACKEND_NOT_CONFIGURED"));
@@ -4272,7 +4283,7 @@ const QA_GOOGLE_TEAM_HTML="<!doctype html><html lang=\"es\"><meta charset=\"utf-
         }
 
         function postToAppsScriptViaForm(requestObject) {
-            if(QA_PORTAL_TEST_MODE)return qaPortalRpc('write',requestObject).then(r=>{if(!r.ok)throw Error(r.error||'No se confirmó el guardado.');return true;});
+            if(QA_USE_GOOGLE_PORTAL)return qaPortalRpc('write',requestObject).then(r=>{if(!r.ok)throw Error(r.error||'No se confirmó el guardado.');return true;});
             return new Promise((resolve, reject) => {
                 const apiUrl=getReportApiUrl(); if(!apiUrl) return reject(new Error('BACKEND_NOT_CONFIGURED'));
                 const name='vento_post_'+Date.now()+'_'+Math.random().toString(36).slice(2);
@@ -5747,7 +5758,7 @@ window.addEventListener('load',()=>{
 (()=>{
  const params=new URLSearchParams(location.search);
  if(params.has('s')||params.has('id')||params.has('r')) return;
- if(QA_PORTAL_TEST_MODE){qaStartGoogleLogin();return;}
+ if(QA_USE_GOOGLE_PORTAL){qaStartGoogleLogin();return;}
  const el=id=>document.getElementById(id);
  let access=null,nonce='',users=[];
  const simpleLink=document.createElement('a');simpleLink.textContent='Usar acceso simplificado con Google';const simpleUrl=new URL(location.href);simpleUrl.searchParams.set('login','google');simpleLink.href=simpleUrl.href;simpleLink.style.cssText='display:block;margin:12px 0;color:#1d4ed8;font-weight:bold';el('qa-login-retry').after(simpleLink);
